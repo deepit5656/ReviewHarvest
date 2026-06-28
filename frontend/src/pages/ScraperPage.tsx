@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link2, Play, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
-import { datasetsApi, Dataset } from '../api/datasets';
+import { datasetsApi } from '../api/datasets';
+import type { Dataset } from '../api/datasets';
 
 export default function ScraperPage() {
   const [url, setUrl] = useState('');

@@ -6,8 +6,8 @@ export interface Dataset {
   source_website: string;
   product_url: string;
   status: string;
-  review_count: int;
-  duration_seconds?: int;
+  review_count: number;
+  duration_seconds?: number;
   health_score?: number;
   quality_metrics?: any;
   created_at: string;

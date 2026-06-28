@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { Activity, AlertTriangle, CheckCircle, Copy, AlertCircle, EyeOff } from 'lucide-react'
-import { Dataset } from '../api/datasets'
+import type { Dataset } from '../api/datasets'
 
 interface DataQualityCardProps {
   dataset?: Dataset | null;
