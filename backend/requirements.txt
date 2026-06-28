@@ -1,0 +1,17 @@
+fastapi==0.111.0
+uvicorn==0.29.0
+pymongo==4.7.2
+motor==3.4.0
+pydantic==2.7.1
+pydantic-settings==2.2.1
+requests==2.31.0
+beautifulsoup4==4.12.3
+lxml==5.2.2
+pandas==2.2.2
+langdetect==1.0.9
+emoji==2.11.1
+openpyxl==3.1.2
+playwright==1.44.0
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.9
