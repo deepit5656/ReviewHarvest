@@ -1,82 +1,74 @@
-import requests
-from bs4 import BeautifulSoup
-from datetime import datetime
 from backend.scraper.base import BaseScraper
 from typing import List, Dict
+from datetime import datetime
+import asyncio
+import random
+from playwright.async_api import async_playwright
 from backend.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
+USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/119.0",
+]
+
 class AmazonScraper(BaseScraper):
     def __init__(self, url: str):
         super().__init__(url)
-        # Attempt to transform to review page if it's a product page
         if "/dp/" in self.url and "product-reviews" not in self.url:
             parts = self.url.split("/dp/")
             if len(parts) > 1:
                 asin = parts[1].split("/")[0].split("?")[0]
                 self.url = f"https://www.amazon.com/product-reviews/{asin}/"
 
-    async def scrape(self, max_pages: int = 5) -> List[Dict]:
+    async def _extract_reviews_from_page(self, page) -> List[Dict]:
         reviews_data = []
-        
-        for page_no in range(1, max_pages + 1):
-            params = {
-                'ie': 'UTF8',
-                'reviewerType': 'all_reviews',
-                'pageNumber': page_no,
-            }
-            
-            # TODO: In a real production environment with Playwright, we would use it here.
-            # Using requests + BS4 as the starting point from the original repo, but structured.
-            response = requests.get(self.url, headers=self.headers, params=params)
-            
-            if response.status_code != 200:
-                logger.warning(f"Failed to fetch page {page_no}. Status: {response.status_code}")
-                break
-                
-            soup = BeautifulSoup(response.text, 'lxml')
-            boxes = soup.select('div[data-hook="review"]')
-            
-            if not boxes:
-                break # No more reviews
-                
+        try:
+            boxes = await page.query_selector_all('div[data-hook="review"]')
             for box in boxes:
+                name, stars, title, date, description, verified = None, None, None, None, None, False
                 try:
-                    name = box.select_one('[class="a-profile-name"]').text.strip()
-                except Exception:
-                    name = None
+                    name_el = await box.query_selector('.a-profile-name')
+                    if name_el: name = await name_el.inner_text()
+                except Exception: pass
 
                 try:
-                    stars_text = box.select_one('[data-hook="review-star-rating"]').text.strip()
-                    stars = float(stars_text.split(' out')[0])
-                except Exception:
-                    stars = None
+                    stars_el = await box.query_selector('[data-hook="review-star-rating"]')
+                    if stars_el: 
+                        stars_text = await stars_el.inner_text()
+                        stars = float(stars_text.split(' out')[0])
+                except Exception: pass
 
                 try:
-                    title = box.select_one('[data-hook="review-title"]').text.strip()
-                    # Remove 'x out of 5 stars' from title if it exists
-                    if "out of 5 stars" in title:
-                        title = title.split("out of 5 stars\n")[-1].strip()
-                except Exception:
-                    title = None
+                    title_el = await box.query_selector('[data-hook="review-title"]')
+                    if title_el:
+                        title_full = await title_el.inner_text()
+                        if "out of 5 stars" in title_full:
+                            title = title_full.split("out of 5 stars\n")[-1].strip()
+                        else:
+                            title = title_full.strip()
+                except Exception: pass
 
                 try:
-                    datetime_str = box.select_one('[data-hook="review-date"]').text.strip().split(' on ')[-1]
-                    date_obj = datetime.strptime(datetime_str, '%B %d, %Y')
-                    date = date_obj.strftime("%Y-%m-%d")
-                except Exception:
-                    date = None
+                    date_el = await box.query_selector('[data-hook="review-date"]')
+                    if date_el:
+                        date_text = await date_el.inner_text()
+                        datetime_str = date_text.split(' on ')[-1]
+                        date_obj = datetime.strptime(datetime_str, '%B %d, %Y')
+                        date = date_obj.strftime("%Y-%m-%d")
+                except Exception: pass
 
                 try:
-                    description = box.select_one('[data-hook="review-body"]').text.strip()
-                except Exception:
-                    description = None
-                    
+                    desc_el = await box.query_selector('[data-hook="review-body"]')
+                    if desc_el: description = await desc_el.inner_text()
+                except Exception: pass
+
                 try:
-                    verified = bool(box.select_one('[data-hook="avp-badge"]'))
-                except Exception:
-                    verified = False
+                    verified_el = await box.query_selector('[data-hook="avp-badge"]')
+                    verified = verified_el is not None
+                except Exception: pass
 
                 reviews_data.append({
                     "reviewer_name": name,
@@ -88,5 +80,61 @@ class AmazonScraper(BaseScraper):
                     "product_url": self.url,
                     "source_website": "Amazon"
                 })
-                
+        except Exception as e:
+            logger.error(f"Error extracting reviews from page: {e}")
         return reviews_data
+
+    async def scrape(self, max_pages: int = 5) -> List[Dict]:
+        all_reviews = []
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            context = await browser.new_context(
+                user_agent=random.choice(USER_AGENTS),
+                viewport={'width': 1920, 'height': 1080}
+            )
+            page = await context.new_page()
+
+            for page_no in range(1, max_pages + 1):
+                page_url = f"{self.url}?ie=UTF8&reviewerType=all_reviews&pageNumber={page_no}"
+                logger.info(f"Scraping Amazon page {page_no}: {page_url}")
+
+                retries = 3
+                for attempt in range(retries):
+                    try:
+                        # Polite delay
+                        await asyncio.sleep(random.uniform(2.0, 5.0))
+                        
+                        response = await page.goto(page_url, timeout=30000, wait_until="domcontentloaded")
+                        
+                        if response and response.status == 503:
+                            logger.warning(f"Amazon blocked request (503) on attempt {attempt+1}. Retrying...")
+                            await asyncio.sleep(10 * (attempt + 1))
+                            continue
+                            
+                        # Check for captcha
+                        captcha = await page.query_selector('form[action="/errors/validateCaptcha"]')
+                        if captcha:
+                            logger.error(f"CAPTCHA encountered on page {page_no}. Halting scrape.")
+                            break
+                        
+                        reviews = await self._extract_reviews_from_page(page)
+                        if not reviews:
+                            logger.info(f"No reviews found on page {page_no}. Assuming end of reviews.")
+                            break
+
+                        all_reviews.extend(reviews)
+                        break # Success, move to next page
+                        
+                    except Exception as e:
+                        logger.error(f"Attempt {attempt+1} failed on page {page_no}: {e}")
+                        if attempt == retries - 1:
+                            logger.error(f"Max retries reached for page {page_no}.")
+                            
+                # Check if we should halt due to captcha or no reviews
+                captcha = await page.query_selector('form[action="/errors/validateCaptcha"]')
+                if captcha or not reviews:
+                    break
+
+            await browser.close()
+            
+        return all_reviews
