@@ -3,6 +3,9 @@ from bs4 import BeautifulSoup
 from datetime import datetime
 from backend.scraper.base import BaseScraper
 from typing import List, Dict
+from backend.utils.logger import setup_logger
+
+logger = setup_logger(__name__)
 
 class AmazonScraper(BaseScraper):
     def __init__(self, url: str):
@@ -29,7 +32,7 @@ class AmazonScraper(BaseScraper):
             response = requests.get(self.url, headers=self.headers, params=params)
             
             if response.status_code != 200:
-                print(f"Failed to fetch page {page_no}. Status: {response.status_code}")
+                logger.warning(f"Failed to fetch page {page_no}. Status: {response.status_code}")
                 break
                 
             soup = BeautifulSoup(response.text, 'lxml')

@@ -4,6 +4,9 @@ from backend.services.cleaning import DataCleaningPipeline
 from backend.services.quality import DataQualityEngine
 from bson import ObjectId
 import time
+from backend.utils.logger import setup_logger
+
+logger = setup_logger(__name__)
 
 class JobQueueService:
     """
@@ -53,7 +56,7 @@ class JobQueueService:
             )
             
         except Exception as e:
-            print(f"Job execution failed for dataset {dataset_id}: {e}")
+            logger.error(f"Job execution failed for dataset {dataset_id}: {e}")
             duration = int(time.time() - start_time)
             await db["datasets"].update_one(
                 {"_id": dataset_id},
